@@ -65,6 +65,7 @@ export function UploaderPage() {
   const any = kinds.includes("Any");
   const accept = any ? ANY : Object.assign({}, ...kinds.map((k) => ACCEPT[k as Exclude<Kind, "Any">]));
   const up = useFileUpload({
+    authMode: "session",
     baseUrl: apiBaseUrl,
     folder,
     fileNames: names,
@@ -257,6 +258,8 @@ function FileRow({ f, base, onRemove, onRetry }: { f: FileUploadState; base: str
           <span className="f num pg-pct">
             {f.progress}% · {formatFileSize(f.size)}
           </span>
+        ) : f.status === "processing" || f.status === "retrying" ? (
+          <span className="f">{f.status === "processing" ? "Saving…" : "Waiting to retry…"}</span>
         ) : f.status === "success" ? (
           <>
             {base && stored && (

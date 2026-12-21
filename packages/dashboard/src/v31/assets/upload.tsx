@@ -5,12 +5,10 @@
  * own progress, three at a time. The queue lives with the Assets page, so
  * closing the dialog does not stop it.
  */
-import { DEFAULT_ACCEPT, formatFileSize, invalidateStorage, useOpeninary, validateFile } from "@openinary/ui";
+import { DEFAULT_ACCEPT, formatFileSize, invalidateStorage, useFileUpload, useOpeninary, validateFile } from "@openinary/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
-import { useDashboard } from "../../adapter";
-import { ROUTES } from "../nav";
 import { Modal } from "../overlays";
 import { Badge, Btn, cx, FileName, I, Meter } from "../primitives";
 
@@ -18,13 +16,13 @@ export interface UploadItem {
   id: string;
   file: File;
   folder: string;
+  baseUrl: string;
   status: "wait" | "up" | "done" | "fail";
   progress: number;
   error?: string;
   preview?: string;
 }
 
-const CONCURRENCY = 3;
 const ACCEPTED = "JPG, PNG, WebP, AVIF, GIF, HEIC, PSD, MP4, MOV or WebM";
 const ACCEPT_ATTR = [...new Set(Object.values(DEFAULT_ACCEPT).flat())].join(",");
 
@@ -35,130 +33,45 @@ function rejectReason(file: File) {
 }
 
 export function useUploads() {
-  const { apiBaseUrl } = useOpeninary();
+  const { apiBaseUrl, uploadTransport, readOnly } = useOpeninary();
   const qc = useQueryClient();
-  const [items, setItems] = useState<UploadItem[]>([]);
-  const xhrs = useRef(new Map<string, XMLHttpRequest>());
-  const running = useRef(0);
-  const queue = useRef<UploadItem[]>([]);
-
-  const patch = useCallback((id: string, p: Partial<UploadItem>) => {
-    setItems((all) => all.map((u) => (u.id === id ? { ...u, ...p } : u)));
-  }, []);
-
-  const send = useCallback(
-    (u: UploadItem, attempt = 1): Promise<void> =>
-      new Promise((resolve) => {
-        const form = new FormData();
-        if (u.folder) form.append("folder", u.folder);
-        form.append("files", u.file, u.file.name);
-        const xhr = new XMLHttpRequest();
-        xhrs.current.set(u.id, xhr);
-        xhr.open("POST", `${apiBaseUrl}/upload`);
-        xhr.withCredentials = true;
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) patch(u.id, { progress: Math.min(99, Math.round((e.loaded / e.total) * 100)) });
-        };
-        const done = (p: Partial<UploadItem>) => {
-          xhrs.current.delete(u.id);
-          patch(u.id, p);
-          resolve();
-        };
-        xhr.onload = () => {
-          let body: { success?: boolean; errors?: { error?: string }[]; error?: string; message?: string } | null = null;
-          try {
-            body = JSON.parse(xhr.responseText);
-          } catch {}
-          // The public rate limit: wait as long as the server says, then try again.
-          if (xhr.status === 429 && attempt < 4) {
-            xhrs.current.delete(u.id);
-            const wait = Number(xhr.getResponseHeader("Retry-After")) || 5;
-            setTimeout(() => send(u, attempt + 1).then(resolve), Math.min(60, Math.max(1, wait)) * 1000);
-            return;
-          }
-          const failed = body?.errors?.[0]?.error;
-          if (xhr.status >= 200 && xhr.status < 300 && body?.success && !failed) done({ status: "done", progress: 100 });
-          else
-            done({
-              status: "fail",
-              error: failed || body?.error || body?.message || `Upload failed (HTTP ${xhr.status})`,
-            });
-        };
-        xhr.onerror = () => done({ status: "fail", error: "Network error. Check your connection and try again." });
-        xhr.onabort = () => done({ status: "fail", error: "Cancelled" });
-        patch(u.id, { status: "up", progress: 0 });
-        xhr.send(form);
-      }),
-    [apiBaseUrl, patch],
-  );
-
-  const pump = useCallback(() => {
-    while (running.current < CONCURRENCY && queue.current.length) {
-      const next = queue.current.shift()!;
-      running.current++;
-      send(next).finally(() => {
-        running.current--;
-        if (!running.current && !queue.current.length) invalidateStorage(qc);
-        pump();
-      });
+  const queue = useFileUpload({
+    authMode: "session",
+    baseUrl: apiBaseUrl,
+    directoryPathField: "folder",
+    transport: uploadTransport,
+    onFileSuccess: () => void invalidateStorage(qc),
+  });
+  const items = queue.files.map((f): UploadItem => ({
+    id: f.id,
+    file: f.file,
+    baseUrl: f.destination?.baseUrl ?? apiBaseUrl,
+    folder: f.destination?.folder ?? "",
+    status: f.status === "success" ? "done" :
+      f.status === "error" || f.status === "aborted" ? "fail" :
+      f.status === "uploading" || f.status === "processing" ? "up" : "wait",
+    progress: f.status === "success" ? 100 : Math.min(99, f.progress),
+    error: f.status === "aborted" ? "Cancelled" : f.error,
+    preview: f.previewUrl,
+  }));
+  const add = (files: File[], folder: string) => {
+    if (readOnly) return;
+    queue.addFiles(files, files.some((file) => !!file.webkitRelativePath), { baseUrl: apiBaseUrl, folder });
+    void queue.upload();
+  };
+  const retry = (item: UploadItem) => {
+    if (!readOnly && item.baseUrl === apiBaseUrl) void queue.retry(item.id);
+  };
+  const clearFinished = () => {
+    for (const item of items) {
+      if (item.status === "done" || item.status === "fail") queue.removeFile(item.id);
     }
-  }, [send, qc]);
-
-  const add = useCallback(
-    (files: File[], folder: string) => {
-      const next = files
-        .filter((f) => f.name !== ".DS_Store")
-        .map((file): UploadItem => {
-          const error = rejectReason(file);
-          return {
-            id: Math.random().toString(36).slice(2),
-            file,
-            folder,
-            status: error ? "fail" : "wait",
-            progress: 0,
-            error: error ?? undefined,
-            preview: !error && file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
-          };
-        });
-      setItems((all) => [...all, ...next]);
-      queue.current.push(...next.filter((u) => u.status === "wait"));
-      pump();
-    },
-    [pump],
-  );
-
-  const revoke = (list: UploadItem[]) => {
-    for (const u of list) if (u.preview) URL.revokeObjectURL(u.preview);
   };
-  const remove = (id: string) =>
-    setItems((all) => {
-      revoke(all.filter((u) => u.id === id));
-      return all.filter((u) => u.id !== id);
-    });
-  const cancelAll = () => {
-    queue.current = [];
-    for (const x of xhrs.current.values()) x.abort();
-    setItems((all) => {
-      revoke(all);
-      return [];
-    });
-  };
-  /** Forget finished uploads (Upload more, or closing a finished batch). */
-  const clearFinished = () =>
-    setItems((all) => {
-      revoke(all.filter((u) => u.status === "done" || u.status === "fail"));
-      return all.filter((u) => u.status === "wait" || u.status === "up");
-    });
-
-  useEffect(
-    () => () => {
-      for (const x of xhrs.current.values()) x.abort();
-    },
-    [],
-  );
-
   const active = items.filter((u) => u.status === "wait" || u.status === "up").length;
-  return { items, active, add, remove, cancelAll, clearFinished };
+  return {
+    items, active, add, retry, clearFinished, apiBaseUrl,
+    remove: queue.removeFile, cancel: queue.abort, cancelAll: queue.clear,
+  };
 }
 export type Uploads = ReturnType<typeof useUploads>;
 
@@ -183,7 +96,7 @@ function Dest({ folder }: { folder: string }) {
   );
 }
 
-function Row({ u, onRemove }: { u: UploadItem; onRemove: () => void }) {
+function Row({ u, uploads }: { u: UploadItem; uploads: Uploads }) {
   const video = u.file.type.startsWith("video/");
   return (
     <div className="urow">
@@ -195,7 +108,7 @@ function Row({ u, onRemove }: { u: UploadItem; onRemove: () => void }) {
         </span>
       )}
       <div style={{ flex: 1, minWidth: 0 }}>
-        <FileName name={u.file.name} />
+        <FileName name={u.file.webkitRelativePath || u.file.name} />
         <div style={{ fontSize: 12 }}>
           {u.status === "fail" ? (
             <span style={{ color: "var(--red)" }}>{u.error}</span>
@@ -210,18 +123,18 @@ function Row({ u, onRemove }: { u: UploadItem; onRemove: () => void }) {
       </div>
       {u.status === "done" ? (
         <Badge sq="var(--green)">Uploaded</Badge>
-      ) : u.status === "wait" ? (
-        <span className="f" style={{ fontSize: 12 }}>
-          Waiting
-        </span>
       ) : u.status === "fail" ? (
-        <Btn v="sm ghost" onClick={onRemove}>
-          Remove
-        </Btn>
+        <>
+          {u.baseUrl === uploads.apiBaseUrl && !rejectReason(u.file) && (
+            <Btn v="sm ghost" onClick={() => uploads.retry(u)}>Retry</Btn>
+          )}
+          <Btn v="sm ghost" onClick={() => uploads.remove(u.id)}>Remove</Btn>
+        </>
       ) : (
-        <span className="f num" style={{ fontSize: 12 }}>
-          {u.progress}%
-        </span>
+        <>
+          <span className="f num" style={{ fontSize: 12 }}>{u.status === "wait" ? "Waiting" : `${u.progress}%`}</span>
+          <Btn v="sm ghost" onClick={() => uploads.cancel(u.id)}>Cancel</Btn>
+        </>
       )}
     </div>
   );
@@ -242,7 +155,7 @@ export function UploadModal({
   /** "View in Assets": show the folder the last batch went to. */
   onView: (folder: string) => void;
 }) {
-  const { Link } = useDashboard();
+  const directory = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const { items, active } = uploads;
@@ -295,7 +208,7 @@ export function UploadModal({
   const list = (
     <div className="ulist">
       {[...failed, ...items.filter((u) => u.status !== "fail")].map((u) => (
-        <Row key={u.id} u={u} onRemove={() => uploads.remove(u.id)} />
+        <Row key={u.id} u={u} uploads={uploads} />
       ))}
     </div>
   );
@@ -377,13 +290,18 @@ export function UploadModal({
       {step === "empty" ? (
         <>
           {drop()}
-          <div className="hint">
-            <I n="bot" s="s" />
-            <span>Lots of files? Ask your agent.</span>
-            <Link className="btn sm ghost" href={ROUTES.integrate} onClick={() => onOpenChange(false)}>
-              Connect an agent
-            </Link>
-          </div>
+          <input
+            type="file"
+            hidden
+            multiple
+            ref={directory}
+            {...{ webkitdirectory: "" }}
+            onChange={(e) => {
+              pick(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <Btn icon="folder" onClick={() => directory.current?.click()}>Select folder</Btn>
         </>
       ) : step === "uploading" ? (
         <>
