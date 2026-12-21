@@ -54,7 +54,7 @@ export class MediaContainer extends Container<Env> {
   /** Synchronous transforms in flight, by path, since their first request */
   private inflight = new Map<string, number>();
 
-  constructor(ctx: DurableObjectState<Env>, env: Env) {
+  constructor(ctx: DurableObjectState<Env>, env: Env & { VIDEO_FFMPEG_TIMEOUT_SECONDS?: string }) {
     super(ctx, env);
     // activeVideoJobs() queries from inside this Durable Object.
     bindDb(env.DB);
@@ -65,6 +65,7 @@ export class MediaContainer extends Container<Env> {
       R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
       R2_BUCKET_NAME: env.R2_BUCKET_NAME,
       R2_ENDPOINT: env.R2_ENDPOINT,
+      VIDEO_FFMPEG_TIMEOUT_SECONDS: env.VIDEO_FFMPEG_TIMEOUT_SECONDS ?? "300",
       // Derives the key that opens external buckets' secret keys
       // (shared/bucket-secrets.ts), to read their originals.
       BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,

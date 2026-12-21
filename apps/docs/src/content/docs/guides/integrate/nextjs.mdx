@@ -30,7 +30,7 @@ Using Vite, Remix, or any React app whose backend isn't Next.js? See [Integrate 
 
     The first writes `components/openinary/file-uploader.tsx` and its hook, with drag & drop, per-file progress, previews, retry, cancel and client-side validation. The second writes `lib/upload-token.ts`, a thin client for `POST /upload/sign`.
 
-    No shadcn here? Don't run `shadcn init`, it restructures a project that never asked for it. Take `use-file-upload.ts` verbatim from [the registry JSON](https://openinary.dev/r/file-uploader.json), which carries each file's target and content. The hook is all logic and no styling, so write your own markup.
+    No shadcn here? Don't run `shadcn init`, it restructures a project that never asked for it. Copy `use-file-upload.ts` and `upload-transport.ts` verbatim from [the registry JSON](https://openinary.dev/r/file-uploader.json), which carries each file's target and content. The hook is all logic and no styling, so write your own markup.
   </Step>
 
   <Step title="Set your environment">

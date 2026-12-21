@@ -23,7 +23,10 @@ const videoJobStore = new RemoteVideoJobStore();
 await videoJobStore.hydrate();
 // public/ goes unused: storage is always configured here.
 export const paths = enginePathsIn(process.cwd());
-export const queue = new VideoJobQueue(videoJobStore, storage, { paths });
+export const queue = new VideoJobQueue(videoJobStore, storage, {
+  paths,
+  video: { ffmpegTimeoutSeconds: Number(process.env.VIDEO_FFMPEG_TIMEOUT_SECONDS) },
+});
 // Resets orphans, then polls. A failure here is a failed in-memory reset,
 // which can't happen short of a bug: log it rather than take the container
 // down with image transforms.

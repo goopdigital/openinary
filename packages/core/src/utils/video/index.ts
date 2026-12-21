@@ -140,9 +140,9 @@ async function prepareEncode(inputPath: string, params: VideoTransformParams, ru
  * - Format conversion (mp4, mov, webm, jpg, png, webp, avif, …)
  * - Auto-downscales to 720p max (unless explicit resize specified)
  * - Default compression quality of 60/100 (CRF 31), optimised for 8K
- * - Ultra-fast encoding preset with baseline profile for minimal CPU usage
- * - Audio copied without re-encoding
- * - 5-minute timeout protection (accommodates 8K videos)
+ * - H.264 High with yuv420p and copied audio for MP4 and MOV
+ * - Two-pass VP9 with Opus for WebM
+ * - Configurable timeout shared by both passes
  *
  * Thumbnail pipeline detail:
  *   1. ffmpeg seeks to tt_N and extracts one JPEG frame (universal support).

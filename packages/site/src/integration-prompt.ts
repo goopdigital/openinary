@@ -169,8 +169,8 @@ ${s.uploaderDocs}
 That page assumes shadcn, which this project may not have. If there is no
 components.json, or no Button and Progress in it, do NOT run \`shadcn init\`:
 it would restructure a project that never asked for it. Do not add
-lucide-react either. No new dependency. Take use-file-upload.ts ALONE,
-verbatim, from the registry JSON, which carries each file's target and its
+lucide-react either. No new dependency. Copy use-file-upload.ts and upload-transport.ts
+verbatim from the registry JSON, which carries each file's target and its
 full content:
 
   ${SITE_URL}/r/file-uploader.json

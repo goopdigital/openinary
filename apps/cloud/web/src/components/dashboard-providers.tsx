@@ -48,6 +48,7 @@ export function CloudOpeninaryProvider({
   return (
     <OpeninaryProvider
       apiBaseUrl={SERVER_URL}
+      uploadDirectoryPathField="folder"
       transformBaseUrl={bucket ? deliveryBaseOf(bucket.id) : null}
       readOnly={account.loaded && !account.can("media.write")}
     >
