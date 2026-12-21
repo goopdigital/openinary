@@ -55,6 +55,7 @@ RUN pnpm --filter api deploy --legacy --prod \
 # Stage 2: Build Web
 FROM node:22.24.0-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS web-builder
 ARG NEXT_PUBLIC_API_BASE_URL="/api"
+ARG NEXT_PUBLIC_TRANSFORM_BASE_URL=""
 ARG IMAGE_TAG="latest"
 RUN corepack enable && corepack prepare pnpm@10.13.1 --activate
 
@@ -88,6 +89,7 @@ RUN pnpm --filter "web^..." build
 ENV NODE_ENV=production
 # Baked into the static app: "/api" is same-origin, behind nginx.
 ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+ENV NEXT_PUBLIC_TRANSFORM_BASE_URL=${NEXT_PUBLIC_TRANSFORM_BASE_URL}
 ENV IMAGE_TAG=${IMAGE_TAG}
 RUN pnpm --filter web build
 

@@ -37,7 +37,7 @@ const rootRoute = createRootRoute({
       <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
         <WebOpeninaryProvider
           apiBaseUrl={API_BASE_URL}
-          transformBaseUrl={process.env.NEXT_PUBLIC_TRANSFORM_BASE_URL}
+          transformBaseUrl={process.env.NEXT_PUBLIC_TRANSFORM_BASE_URL || undefined}
         >
           <NuqsAdapter>
             <Outlet />
